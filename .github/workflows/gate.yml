@@ -1,0 +1,35 @@
+name: Gate Vereda
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      regressao:
+        description: Restaurar prompt da v1 apenas no runner
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Simular regressão do prompt
+        if: inputs.regressao
+        run: git restore --source=v1-baseline -- app/assistant/prompt.py
+      - name: Subir serviços
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait
+          curl -fsS localhost:8000/health
+      - name: Comparar com a baseline
+        run: docker compose run --rm --no-deps --user 0 -v "${PWD}/evals:/evals" app python /evals/gate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: avaliacao
+          path: evals/report.json

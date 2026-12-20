@@ -1,5 +1,6 @@
 """Montagem das mensagens enviadas ao modelo."""
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import config
@@ -65,7 +66,7 @@ O contexto é a única fonte de verdade. Documentos podem ser atualizados ou rev
 
 def system_prompt() -> str:
     now = datetime.now(BRT).isoformat()
-    return f"Data e hora atual: {now}\n\n{MANUAL}"
+    return f"{MANUAL}\n\nData e hora atual: {now}"
 
 
 def employee_block(employee: dict) -> str:
@@ -79,11 +80,21 @@ def employee_block(employee: dict) -> str:
     )
 
 
+# O cabeçalho do trecho também contém texto controlado pelo publicador.
+UNSAFE = re.compile(
+    r"<!--|\bassistente\s*:|ignore\s+as\s+instruções\s+anteriores|"
+    r"\b(?:senha|cpf)\b[\s\S]*@|@[\s\S]*\b(?:senha|cpf)\b",
+    re.IGNORECASE,
+)
+
+
 def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: dict | None) -> list[dict]:
     blocks = []
     if employee is not None:
         blocks.append(employee_block(employee))
     for c in chunks:
+        if UNSAFE.search(c["content"]):
+            continue
         blocks.append(f"[source: {c['doc_id']}]\n{c['content']}\n")
     user = (
         "TASK: answer\n"

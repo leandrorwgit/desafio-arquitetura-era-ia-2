@@ -78,6 +78,13 @@ def list_documents(tenant_id: str) -> list[dict]:
 def reindex(tenant_id: str) -> dict:
     """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
     with db.connect() as conn:
+        conn.execute(
+            "DELETE FROM chunks c WHERE c.tenant_id = %s AND NOT EXISTS "
+            "(SELECT 1 FROM documents d WHERE d.tenant_id = c.tenant_id AND d.doc_id = c.doc_id)",
+            (tenant_id,),
+        )
+        conn.execute("DELETE FROM answer_cache WHERE tenant_id = %s", (tenant_id,))
+        conn.execute("DELETE FROM semantic_cache WHERE tenant_id = %s", (tenant_id,))
         documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
                                  (tenant_id,)).fetchall()
         indexed = {r[0]: r[1] for r in conn.execute(
