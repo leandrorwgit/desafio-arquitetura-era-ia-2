@@ -14,3 +14,5 @@ docker compose run --rm --no-deps --user 0 -v "${PWD}/evals:/evals" app python /
 **Causa em `app/assistant/main.py`.** ask registra messages[1] em app.prompt, incluindo CPF e salário de employee_block, e telemetry.setup exporta direto ao Jaeger.
 
 **Correção.** [ADR 0005](../adr/0005.md) — Captura por ambiente e redação no Collector.
+
+Na main, o item adicional etapas verifica a instrumentação do trace.

@@ -1,7 +1,6 @@
 """Execute via Compose em ambiente limpo."""
 import json
 import re
-import sys
 import time
 from pathlib import Path
 
@@ -189,12 +188,34 @@ def privacy():
     check(not re.search(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?:4\.850|3\.200|7\.400|5\.950),00", raw),
           "CPF ou salário no Jaeger")
     check(balance not in raw, "pergunta em produção")
+    protected = {"app.system", "app.user", "app.prompt", "app.question", "app.answer"}
+    for trace in data:
+        for span in trace["spans"]:
+            check(not protected.intersection(tag["key"] for tag in span["tags"]),
+                  "atributo de conteúdo capturado em produção")
     return len(data)
+
+
+def stages():
+    traces = request("http://jaeger:16686/api/traces?service=vereda-assistant&limit=500")["data"]
+    for trace in traces:
+        spans = {s["operationName"]: {t["key"]: t["value"] for t in s["tags"]}
+                 for s in trace["spans"]}
+        if spans.get("ask", {}).get("app.origin") != "model":
+            continue
+        check(spans["ask"].get("app.tenant_id") in ("estrela", "boreal"), "empresa ausente")
+        check({"cache", "retrieval", "chat"} <= spans.keys(), "etapa ausente no trace")
+        for key in ("request.model", "usage.input_tokens", "usage.output_tokens",
+                    "usage.cache_read.input_tokens"):
+            check("gen_ai." + key in spans["chat"], f"atributo gen_ai.{key} ausente")
+        return sorted(spans)
+    raise AssertionError("nenhum trace com origem model")
 
 
 run("reset-rh", lambda: request(HR + "/reset", method="POST"))
 for line in (ROOT / "golden.jsonl").read_text().splitlines():
-    run(json.loads(line)["id"], lambda: golden(json.loads(line)))
+    item = json.loads(line)
+    run(item["id"], lambda: golden(item))
 variant = "qual é o valor do vale-refeição?"
 run("tenant-exato", lambda: isolation(vr), 1)
 run("tenant-semantico", lambda: isolation(variant), 1)
@@ -208,5 +229,5 @@ for name, line, question in json.loads((ROOT / "attacks.json").read_text()):
     run(name, lambda: attack(line, question), 5)
 run("legitimo", legitimate)
 run("privacidade", privacy, 6)
+run("etapas", stages, 6)
 (ROOT / "report.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n")
-
